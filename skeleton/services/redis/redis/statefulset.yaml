@@ -1,0 +1,106 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: ${{ values.name }}-redis
+  labels:
+    app.kubernetes.io/name: ${{ values.name }}-redis
+  annotations:
+    k8s.backstage.io/add-to-catalog: "true"
+    k8s.backstage.io/name: ${{ values.product }}-managed-redis
+    k8s.backstage.io/title: ${{ values.title }} Redis
+    k8s.backstage.io/description: Valkey ${{ values.name }}-redis of ${{ values.product }}
+    k8s.backstage.io/component-type: redis
+    k8s.backstage.io/owner: group:default/${{ values.product }}-admin
+    k8s.backstage.io/owners: group:default/admins:admin,group:default/${{ values.product }}-admin:admin,group:default/${{ values.product }}-edit:edit,group:default/${{ values.product }}-view:view
+    # Only its owners see it.
+    backstage.io/rbac: "true"
+    # Argo CD: the product's managed app. Vault: its credentials.
+    argocd/app-name: ${{ values.product }}-managed
+    vault.io/secrets-path: clusters/${{ values.cluster }}/products/${{ values.name }}/managed/redis
+    # Kubernetes: its pod and its service.
+    backstage.io/kubernetes-cluster: ${{ values.cluster }}
+    k8s.backstage.io/kubernetes-label-selector: app.kubernetes.io/name=${{ values.name }}-redis
+spec:
+  serviceName: ${{ values.name }}-redis
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ${{ values.name }}-redis
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ${{ values.name }}-redis
+    spec:
+      automountServiceAccountToken: false
+      # What else the namespace's restricted level asks for comes from the cluster's restricted-defaults policy.
+      securityContext:
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: valkey
+          image: valkey/valkey:9.0.6-alpine
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              printf 'requirepass %s\n' "$REDIS_PASSWORD" > /tmp/valkey.conf
+              exec valkey-server /tmp/valkey.conf --dir /data --appendonly yes --appendfsync everysec --maxmemory 768mb --maxmemory-policy noeviction
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ${{ values.name }}-redis
+                  key: REDIS_PASSWORD
+          ports:
+            - name: redis
+              containerPort: 6379
+          livenessProbe:
+            tcpSocket:
+              port: redis
+          readinessProbe:
+            tcpSocket:
+              port: redis
+          resources:
+            requests:
+              cpu: 50m
+              memory: 256Mi
+            limits:
+              memory: 1Gi
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        - name: exporter
+          image: oliver006/redis_exporter:v1.93.0-alpine
+          env:
+            - name: REDIS_ADDR
+              value: redis://127.0.0.1:6379
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ${{ values.name }}-redis
+                  key: REDIS_PASSWORD
+          ports:
+            - name: metrics
+              containerPort: 9121
+          securityContext:
+            readOnlyRootFilesystem: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: tmp
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 5Gi

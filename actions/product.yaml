@@ -1,0 +1,7 @@
+# Not in the template. With authorize.yaml and check.yaml: the product as the catalog has it, read as the requester.
+id: product
+name: Read Product
+if: ${{ parameters.firstRun == false }}
+action: catalog:fetch
+input:
+  entityRef: component:default/${{ parameters.cluster }}-${{ parameters.name }}

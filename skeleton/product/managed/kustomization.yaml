@@ -1,0 +1,22 @@
+# Written again on every change from Backstage: the product's services.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: ${{ values.name }}
+
+resources:
+  - namespace.yaml
+  - rbac.yaml
+  - networkpolicy.yaml
+  - quota.yaml
+  - limits.yaml
+  {%- if "database" in values.services %}
+  - database
+  {%- endif %}
+  {%- if "mongodb" in values.services %}
+  - mongodb
+  {%- endif %}
+  {%- if "redis" in values.services %}
+  - redis
+  {%- endif %}
+  - secrets

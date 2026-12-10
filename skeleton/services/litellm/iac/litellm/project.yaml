@@ -1,0 +1,14 @@
+# The product's project: its models and budget go here. A project needs a team: the one every product's project is in (apps/platform/ai/litellm/iac).
+apiVersion: litellm.crossplane.io/v1alpha1
+kind: Project
+metadata:
+  name: ${{ values.product }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  providerConfigRef:
+    name: litellm
+  forProvider:
+    projectAlias: ${{ values.title }}
+    teamIdRef:
+      name: ncai-products-team

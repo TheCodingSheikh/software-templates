@@ -1,0 +1,26 @@
+apiVersion: iam.aws.crossplane.io/v1beta1
+kind: User
+metadata:
+  name: ${{ values.product }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  providerConfigRef:
+    name: rgw-iam
+  forProvider: {}
+---
+apiVersion: iam.aws.crossplane.io/v1beta1
+kind: AccessKey
+metadata:
+  name: ${{ values.product }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  providerConfigRef:
+    name: rgw-iam
+  forProvider:
+    userNameRef:
+      name: ${{ values.product }}
+  writeConnectionSecretToRef:
+    name: ${{ values.product }}-s3-connection
+    namespace: ${{ values.name }}-managed-iac

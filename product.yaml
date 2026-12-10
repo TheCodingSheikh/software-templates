@@ -1,0 +1,295 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: product
+  title: Product
+  description: A product, with its members, its components and its services
+spec:
+  owner: group:default/admins
+  type: product
+
+  parameters:
+    - title: Product
+      required:
+        - cluster
+        - name
+        - members
+      properties:
+        cluster:
+          title: Cluster
+          type: string
+          enum:
+            - dp
+            - tp
+            - hpc
+          enumNames:
+            - DP
+            - TP
+            - HPC
+        name:
+          title: Name
+          type: string
+          description: Lowercase letters, digits and dashes
+          # access, managed and release are the folders inside it, and they end the names of its apps.
+          pattern: "^(?!(.*-)?(access|managed|release)$)[a-z]([a-z0-9-]*[a-z0-9])?$"
+          maxLength: 25
+          ui:autofocus: true
+        # Hidden: stops the form when a product's groups already start with this name.
+        nameTaken:
+          type: string
+          ui:field: ScaffolderFieldValidator
+          ui:options:
+            watchField: name
+            apiPath: catalog/entities/by-query
+            params:
+              filter: kind=Group
+              fullTextFilterTerm: "{{cluster}}-{{value}}-"
+              fullTextFilterFields: metadata.name
+              fields: metadata.name
+            jmesPath: "items[?starts_with(metadata.name, '{{cluster}}-{{value}}-')]"
+            errorMessage: "{{value}} is taken, or another product's name starts with it"
+            skipIfUnchanged: true
+        members:
+          title: Members
+          type: array
+          description: At least one admin; only admins can change the product afterwards
+          minItems: 1
+          contains:
+            required:
+              - role
+            properties:
+              role:
+                const: admin
+          items:
+            type: object
+            required:
+              - user
+              - role
+            properties:
+              user:
+                title: User
+                type: string
+                pattern: "^user:default/[a-z0-9._-]+$"
+                ui:field: EntityPicker
+                ui:options:
+                  allowArbitraryValues: false
+                  catalogFilter:
+                    kind: User
+              role:
+                title: Role
+                type: string
+                default: view
+                enum:
+                  - view
+                  - edit
+                  - admin
+                enumNames:
+                  - View
+                  - Edit
+                  - Admin
+
+    - title: Components
+      properties:
+        components:
+          title: Components
+          type: array
+          description: Each is one Argo app, deployed from its folder of the product's repository, with a secret of its own in Vault
+          items:
+            type: object
+            required:
+              - name
+            properties:
+              name:
+                title: Name
+                type: string
+                description: Lowercase letters, digits and dashes
+                # managed and managed-iac are the product's own apps; the services' entities are named managed-<service>.
+                pattern: "^(?!(access|release|managed(-.*)?)$)[a-z]([a-z0-9-]*[a-z0-9])?$"
+                maxLength: 20
+
+    - title: Services
+      properties:
+        services:
+          title: Services
+          type: array
+          description: Each is named for the product and starts with default values; the platform team changes them afterwards
+          uniqueItems: true
+          items:
+            type: string
+            enum:
+              - database
+              - mongodb
+              - redis
+              - object-storage
+              - litellm
+            enumNames:
+              - Database
+              - MongoDB
+              - Redis
+              - Object Storage
+              - LiteLLM Key
+          ui:widget: checkboxes
+
+  # The Manage tab replays the template with firstRun: false, and with the answers it opened with in __originalFormValues.
+  # A step that loops picks, per item, the folder its files go to: write/ is the merge request, remove/ is what the
+  # second commit deletes, skip/ is never published.
+  steps:
+    # Optional checks on the server (actions/): only the product's admins change it, and what the form lets through.
+    # - $yaml: ./actions/product.yaml
+    # - $yaml: ./actions/authorize.yaml
+    # - $yaml: ./actions/check.yaml
+
+    # Written again by every change: access/, and the two lists of managed/ (the services, the secrets).
+    - id: write-product
+      name: Write Product
+      action: fetch:template
+      input:
+        url: ./skeleton/product
+        targetPath: write/apps/${{ parameters.cluster }}/products/${{ parameters.name }}
+        values:
+          cluster: ${{ parameters.cluster }}
+          name: ${{ parameters.name }}
+          product: ${{ parameters.cluster }}-${{ parameters.name }}
+          # What Backstage shows, made from the names: a word of up to three letters in capitals, a longer one with a capital. dp, ocr: DP OCR.
+          title: &title "${{ parameters.cluster | upper }}{% for word in parameters.name.split('-') %} ${{ (word | upper) if (word | length) < 4 else (word | capitalize) }}{% endfor %}"
+          members: ${{ parameters.members }}
+          components: ${{ parameters.components or [] }}
+          services: ${{ parameters.services or [] }}
+          # Saved on the product for the next change.
+          answers:
+            cluster: ${{ parameters.cluster }}
+            name: ${{ parameters.name }}
+            members: ${{ parameters.members }}
+            components: ${{ parameters.components or [] }}
+            services: ${{ parameters.services or [] }}
+
+    # The app and the namespace, with its policy, quota and limits, are written once: the platform edits them by hand afterwards.
+    - id: write-namespace
+      name: Write Namespace
+      if: ${{ parameters.firstRun != false }}
+      action: fetch:template
+      input:
+        url: ./skeleton/managed
+        targetPath: write/apps/${{ parameters.cluster }}/products/${{ parameters.name }}/managed
+        values:
+          name: ${{ parameters.name }}
+          product: ${{ parameters.cluster }}-${{ parameters.name }}
+
+    - id: write-components
+      name: Write Components
+      each: ${{ parameters.components or [] }}
+      action: fetch:template
+      input:
+        url: ./skeleton/component
+        targetPath: write/apps/${{ parameters.cluster }}/products/${{ parameters.name }}
+        values:
+          cluster: ${{ parameters.cluster }}
+          name: ${{ parameters.name }}
+          product: ${{ parameters.cluster }}-${{ parameters.name }}
+          component: ${{ each.value.name }}
+          title: "${{ parameters.cluster | upper }}{% for word in (parameters.name ~ '-' ~ each.value.name).split('-') %} ${{ (word | upper) if (word | length) < 4 else (word | capitalize) }}{% endfor %}"
+
+    # A service is written once too, when it is new: the platform changes it by hand afterwards. One the product already has goes to skip/.
+    - id: write-services
+      name: Write Services
+      each: ${{ parameters.services or [] }}
+      action: fetch:template
+      input:
+        url: ./skeleton/services/${{ each.value }}
+        targetPath: ${{ 'write' if parameters.firstRun != false or each.value not in parameters.__originalFormValues.services else 'skip' }}/apps/${{ parameters.cluster }}/products/${{ parameters.name }}/managed
+        values:
+          cluster: ${{ parameters.cluster }}
+          name: ${{ parameters.name }}
+          product: ${{ parameters.cluster }}-${{ parameters.name }}
+          title: *title
+          # The database and its role: PostgreSQL names without dashes.
+          database: ${{ parameters.name | replace('-', '_') }}
+
+    # The app on management that holds the bucket and the LiteLLM key. Its lists are written again while the product has either;
+    # once it has neither, they go to remove/ with the rest.
+    - id: write-management
+      name: Write Management App
+      if: ${{ 'object-storage' in (parameters.services or []) or 'litellm' in (parameters.services or []) or (parameters.firstRun == false and ('object-storage' in parameters.__originalFormValues.services or 'litellm' in parameters.__originalFormValues.services)) }}
+      action: fetch:template
+      input:
+        url: ./skeleton/iac
+        targetPath: ${{ 'write' if 'object-storage' in (parameters.services or []) or 'litellm' in (parameters.services or []) else 'remove' }}/apps/${{ parameters.cluster }}/products/${{ parameters.name }}/managed
+        values:
+          product: ${{ parameters.cluster }}-${{ parameters.name }}
+          services: ${{ parameters.services or [] }}
+
+    # What was taken off is deleted in a second commit, from remove/: each component the product had and no longer lists.
+    # A change that comes without what the product had stops at these two steps: their list resolves to nothing.
+    # The empty list is for a new product, on a scaffolder that reads `each` before `if` (scaffolder-backend 3.1.3 and later).
+    - id: removed-components
+      name: Collect Removed Components
+      if: ${{ parameters.firstRun == false }}
+      each: ${{ parameters.__originalFormValues.components if parameters.firstRun == false else [] }}
+      action: fetch:template
+      input:
+        url: ./skeleton/component
+        targetPath: ${{ 'skip' if each.value.name in (parameters.components | join(',', 'name')).split(',') else 'remove' }}/apps/${{ parameters.cluster }}/products/${{ parameters.name }}
+        # Only the paths matter.
+        values:
+          component: ${{ each.value.name }}
+
+    # The same for each service. The list is the template's own, so a skeleton's path never comes from the request.
+    - id: removed-services
+      name: Collect Removed Services
+      if: ${{ parameters.firstRun == false }}
+      each: ${{ ['database', 'mongodb', 'redis', 'object-storage', 'litellm'] if parameters.firstRun != false or parameters.__originalFormValues.services }}
+      action: fetch:template
+      input:
+        url: ./skeleton/services/${{ each.value }}
+        targetPath: ${{ 'remove' if parameters.firstRun == false and each.value in parameters.__originalFormValues.services and each.value not in (parameters.services or []) else 'skip' }}/apps/${{ parameters.cluster }}/products/${{ parameters.name }}/managed
+        # Only the paths matter.
+        values:
+          name: ${{ parameters.name }}
+          product: ${{ parameters.cluster }}-${{ parameters.name }}
+
+    # The folders at the top: remove/ is there only when something went into it.
+    - id: removals
+      name: List Removals
+      if: ${{ parameters.firstRun == false }}
+      action: fs:readdir
+      input:
+        paths:
+          - .
+
+    - id: publish
+      name: Open Merge Request
+      action: publish:gitlab:merge-request
+      input:
+        repoUrl: gitlab.example.com?owner=platform&repo=<FILL>
+        branchName: backstage/${{ parameters.cluster }}-${{ parameters.name }}
+        title: ${{ 'Change' if parameters.firstRun == false else 'Add' }} product ${{ parameters.cluster }}-${{ parameters.name }}
+        description: Requested by ${{ user.ref }} in Backstage.
+        sourcePath: write
+        # A new product fails whole if one of its files exists; a change commits only the files that differ.
+        commitAction: ${{ 'auto' if parameters.firstRun == false else 'create' }}
+        removeSourceBranch: true
+
+    # The merge request action cannot delete and write in one commit: the removals are a second commit on its branch.
+    - id: delete
+      name: Delete Removals
+      if: ${{ 'remove' in (steps.removals.output.folders | join(',', 'name')).split(',') }}
+      action: gitlab:repo:push
+      input:
+        repoUrl: gitlab.example.com?owner=platform&repo=<FILL>
+        branchName: backstage/${{ parameters.cluster }}-${{ parameters.name }}
+        commitMessage: Remove from ${{ parameters.cluster }}-${{ parameters.name }}
+        sourcePath: remove
+        commitAction: delete
+
+  output:
+    links:
+      - title: Merge request
+        url: ${{ steps.publish.output.mergeRequestUrl }}
+      - title: The product's repository
+        url: https://gitlab.example.com/releases/${{ parameters.cluster }}-${{ parameters.name }}/gitops
+    text:
+      - title: Your manifests
+        content: |
+          Each component is deployed from the folder of its name in the product's repository.
+          Its secret is `<component>-env` in the namespace: edit its values in Vault, under the component's name in the product's folder.
+          A service's credentials are the Secret `${{ parameters.name }}-db`, `${{ parameters.name }}-mongodb`, `${{ parameters.name }}-redis`, `${{ parameters.name }}-s3` or `${{ parameters.name }}-litellm`.

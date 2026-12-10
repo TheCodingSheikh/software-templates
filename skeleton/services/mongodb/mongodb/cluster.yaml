@@ -1,0 +1,95 @@
+apiVersion: psmdb.percona.com/v1
+kind: PerconaServerMongoDB
+metadata:
+  name: ${{ values.name }}-mongodb
+  annotations:
+    k8s.backstage.io/add-to-catalog: "true"
+    k8s.backstage.io/name: ${{ values.product }}-managed-mongodb
+    k8s.backstage.io/title: ${{ values.title }} MongoDB
+    k8s.backstage.io/description: MongoDB ${{ values.name }}-mongodb of ${{ values.product }}
+    k8s.backstage.io/component-type: mongodb
+    k8s.backstage.io/owner: group:default/${{ values.product }}-admin
+    k8s.backstage.io/owners: group:default/admins:admin,group:default/${{ values.product }}-admin:admin,group:default/${{ values.product }}-edit:edit,group:default/${{ values.product }}-view:view
+    # Only its owners see it.
+    backstage.io/rbac: "true"
+    # Argo CD: the product's managed app. Vault: its credentials.
+    argocd/app-name: ${{ values.product }}-managed
+    vault.io/secrets-path: clusters/${{ values.cluster }}/products/${{ values.name }}/managed/mongodb
+    # Kubernetes: its members and their service, by the operator's own label.
+    backstage.io/kubernetes-cluster: ${{ values.cluster }}
+    k8s.backstage.io/kubernetes-label-selector: app.kubernetes.io/instance=${{ values.name }}-mongodb
+spec:
+  # No security contexts: the operator sets its own, and the cluster's restricted-defaults policy adds what the namespace's restricted level asks for.
+  # No crVersion: the operator writes its own.
+  image: percona/percona-server-mongodb:8.0.32-14
+  secrets:
+    users: ${{ values.name }}-mongodb-users
+  replsets:
+    - name: rs0
+      size: 3
+      resources:
+        requests:
+          cpu: 300m
+          memory: 1Gi
+        limits:
+          cpu: 600m
+          memory: 1Gi
+      volumeSpec:
+        persistentVolumeClaim:
+          resources:
+            requests:
+              storage: 10Gi
+      # The operator has no metrics of its own: Percona's exporter beside each member, as the operator's monitoring account.
+      sidecars:
+        - name: exporter
+          image: percona/mongodb_exporter:0.55.0
+          args:
+            - --mongodb.uri=mongodb://127.0.0.1:27017
+            - --collector.diagnosticdata
+            - --collector.replicasetstatus
+            - --collector.dbstats
+          env:
+            - name: MONGODB_USER
+              valueFrom:
+                secretKeyRef:
+                  name: ${{ values.name }}-mongodb-users
+                  key: MONGODB_CLUSTER_MONITOR_USER
+            - name: MONGODB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: ${{ values.name }}-mongodb-users
+                  key: MONGODB_CLUSTER_MONITOR_PASSWORD
+          ports:
+            - name: metrics
+              containerPort: 9216
+          securityContext:
+            readOnlyRootFilesystem: true
+  # The components' account, owner of their database.
+  users:
+    - name: ${{ values.name }}
+      passwordSecretRef:
+        name: ${{ values.name }}-mongodb
+      roles:
+        - name: dbOwner
+          db: ${{ values.name }}
+  backup:
+    enabled: true
+    image: percona/percona-backup-mongodb:2.15.0
+    storages:
+      rgw:
+        type: s3
+        s3:
+          bucket: ${{ values.cluster }}-mongodb-backup
+          prefix: ${{ values.name }}-mongodb
+          region: us-east-1
+          endpointUrl: http://rgw.example.internal:7480
+          credentialsSecret: mongodb-backup-s3
+    tasks:
+      - name: nightly
+        enabled: true
+        schedule: 0 2 * * *
+        retention:
+          type: count
+          count: 30
+          deleteFromStorage: true
+        storageName: rgw

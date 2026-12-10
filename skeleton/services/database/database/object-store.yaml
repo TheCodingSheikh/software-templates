@@ -1,0 +1,21 @@
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: ${{ values.name }}-db
+spec:
+  retentionPolicy: 30d
+  configuration:
+    destinationPath: s3://${{ values.cluster }}-postgres-backup/${{ values.name }}-db
+    endpointURL: http://rgw.example.internal:7480
+    s3Credentials:
+      accessKeyId:
+        name: backup-s3
+        key: access_key
+      secretAccessKey:
+        name: backup-s3
+        key: secret_key
+    wal:
+      compression: gzip
+      maxParallel: 4
+    data:
+      compression: gzip

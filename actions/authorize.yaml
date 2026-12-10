@@ -1,0 +1,21 @@
+# Not in the template. The Manage tab hides itself from non-admins only in the browser: this asks the same
+# question on the server, as the requester. check.yaml stops the run on its answer.
+id: authorize
+name: Check Role
+if: ${{ parameters.firstRun == false }}
+action: http:backstage:request
+input:
+  method: POST
+  path: /permission/authorize
+  headers:
+    content-type: application/json
+  body:
+    items:
+      - id: edit
+        resourceRef: component:default/${{ parameters.cluster }}-${{ parameters.name }}
+        permission:
+          type: resource
+          name: entity-scaffolder.edit
+          resourceType: entity-scaffolder-entity
+          attributes:
+            action: update

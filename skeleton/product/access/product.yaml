@@ -1,0 +1,47 @@
+apiVersion: selfservice.ncai.gov.sa/v1alpha1
+kind: Product
+metadata:
+  name: ${{ values.product }}
+  annotations:
+    k8s.backstage.io/add-to-catalog: "true"
+    k8s.backstage.io/name: ${{ values.product }}
+    k8s.backstage.io/title: ${{ values.title }}
+    k8s.backstage.io/description: Product on ${{ values.cluster | upper }}
+    k8s.backstage.io/component-type: product
+    k8s.backstage.io/owner: group:default/${{ values.product }}-admin
+    k8s.backstage.io/owners: group:default/admins:admin,group:default/${{ values.product }}-admin:admin,group:default/${{ values.product }}-edit:edit,group:default/${{ values.product }}-view:view
+    k8s.backstage.io/links: '[{"url":"https://gitlab.example.com/releases/${{ values.product }}/gitops","title":"Repository"}]'
+    {%- if values.components | length or values.services | length %}
+    # Its components and its services.
+    k8s.backstage.io/dependsOn: |-
+      {%- for component in values.components %}
+      component:default/${{ values.product }}-${{ component.name }}
+      {%- endfor %}
+      {%- for service in values.services %}
+      component:default/${{ values.product }}-managed-${{ service }}
+      {%- endfor %}
+    {%- endif %}
+    # For actions/check.yaml: the entity it is asked about has to be this product.
+    selfservice.ncai.gov.sa/cluster: ${{ values.cluster }}
+    selfservice.ncai.gov.sa/folder: ${{ values.name }}
+    # Only its owners see it; only its admins change it.
+    backstage.io/rbac: "true"
+    backstage.io/scaffolder-edit-roles: admin
+    # The Manage tab: the template to replay, its saved answers, the fields it locks.
+    backstage.io/scaffolder-template: template:default/product
+    backstage.io/last-applied-configuration: '${{ values.answers | dump | replace("'", "''") }}'
+    backstage.io/immutable-fields: cluster,name
+    # Argo CD: the apps of all its components. Vault: its whole folder.
+    argocd/app-selector: selfservice.ncai.gov.sa/product=${{ values.product }}
+    vault.io/secrets-path: clusters/${{ values.cluster }}/products/${{ values.name }}
+    # Kubernetes: everything in its namespace that is not labelled hidden.
+    backstage.io/kubernetes-cluster: ${{ values.cluster }}
+    backstage.io/kubernetes-namespace: ${{ values.name }}
+    k8s.backstage.io/kubernetes-label-selector: "!selfservice.ncai.gov.sa/hidden"
+spec:
+  cluster: ${{ values.cluster }}
+  members:
+    {%- for member in values.members %}
+    - name: "${{ member.user | replace("user:default/", "") }}"
+      role: ${{ member.role }}
+    {%- endfor %}

@@ -1,0 +1,43 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: ${{ values.name }}-db
+  annotations:
+    k8s.backstage.io/add-to-catalog: "true"
+    k8s.backstage.io/name: ${{ values.product }}-managed-database
+    k8s.backstage.io/title: ${{ values.title }} Database
+    k8s.backstage.io/description: PostgreSQL ${{ values.name }}-db of ${{ values.product }}
+    k8s.backstage.io/component-type: database
+    k8s.backstage.io/owner: group:default/${{ values.product }}-admin
+    k8s.backstage.io/owners: group:default/admins:admin,group:default/${{ values.product }}-admin:admin,group:default/${{ values.product }}-edit:edit,group:default/${{ values.product }}-view:view
+    # Only its owners see it.
+    backstage.io/rbac: "true"
+    # Argo CD: the product's managed app. Vault: its credentials.
+    argocd/app-name: ${{ values.product }}-managed
+    vault.io/secrets-path: clusters/${{ values.cluster }}/products/${{ values.name }}/managed/database
+    # Kubernetes: its instances and their services, by CloudNativePG's own label.
+    backstage.io/kubernetes-cluster: ${{ values.cluster }}
+    k8s.backstage.io/kubernetes-label-selector: cnpg.io/cluster=${{ values.name }}-db
+spec:
+  instances: 2
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie
+  enableSuperuserAccess: false
+  storage:
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      memory: 1Gi
+  bootstrap:
+    initdb:
+      database: ${{ values.database }}
+      owner: ${{ values.database }}
+      secret:
+        name: ${{ values.name }}-db-credentials
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: ${{ values.name }}-db

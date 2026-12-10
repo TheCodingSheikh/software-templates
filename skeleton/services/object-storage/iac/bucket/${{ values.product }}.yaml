@@ -1,0 +1,36 @@
+apiVersion: provider-ceph.ceph.crossplane.io/v1alpha1
+kind: Bucket
+metadata:
+  name: ${{ values.product }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    k8s.backstage.io/add-to-catalog: "true"
+    k8s.backstage.io/name: ${{ values.product }}-managed-object-storage
+    k8s.backstage.io/title: ${{ values.title }} Object Storage
+    k8s.backstage.io/description: Bucket ${{ values.product }}
+    k8s.backstage.io/component-type: bucket
+    k8s.backstage.io/owner: group:default/${{ values.product }}-admin
+    k8s.backstage.io/owners: group:default/admins:admin,group:default/${{ values.product }}-admin:admin,group:default/${{ values.product }}-edit:edit,group:default/${{ values.product }}-view:view
+    # Only its owners see it.
+    backstage.io/rbac: "true"
+    # Argo CD: the app of the product's iac. Vault: its credentials.
+    argocd/app-name: ${{ values.product }}-managed-iac
+    vault.io/secrets-path: clusters/${{ values.cluster }}/products/${{ values.name }}/managed/object-storage
+spec:
+  providerConfigRef:
+    name: rgw
+  providers:
+    - rgw
+  forProvider:
+    policy: |-
+      {
+        "Version": "2012-10-17",
+        "Statement": [
+          {
+            "Effect": "Allow",
+            "Principal": { "AWS": "arn:aws:iam::RGW00000000000000000:user/${{ values.product }}" },
+            "Action": "s3:*",
+            "Resource": ["arn:aws:s3:::${{ values.product }}", "arn:aws:s3:::${{ values.product }}/*"]
+          }
+        ]
+      }

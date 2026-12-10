@@ -1,0 +1,34 @@
+# Not in the template. Stops the run, on the server, on what the form lets through. After product.yaml and
+# authorize.yaml: it reads the role check's answer and the answers saved on the product.
+id: check
+name: Check Request
+action: roadiehq:utils:jsonata
+input:
+  data:
+    parameters: ${{ parameters }}
+    entity: ${{ steps.product.output.entity }}
+    decision: ${{ steps.authorize.output.body.items[0].result }}
+  expression: |
+    (
+      $p := parameters;
+      $edit := $p.firstRun = false;
+      $names := [$p.components.name];
+
+      /* What is deployed now: the answers saved on the product by its last merged change. */
+      $ann := entity.metadata.annotations;
+      $was := $edit ? $eval($ann.`backstage.io/last-applied-configuration`) : {};
+
+      /* The entity asked about has to be the product this run writes. */
+      $allowed := decision = "ALLOW"
+        and entity.spec.type = "product"
+        and $ann.`selfservice.ncai.gov.sa/cluster` = $p.cluster
+        and $ann.`selfservice.ncai.gov.sa/folder` = $p.name;
+
+      $problems := [
+        $edit and $not($allowed) ? "Only the product's admins can change it",
+        /* The template takes what the product had from the form: it has to be what the catalog has. */
+        $edit and $not($p.__originalFormValues = $was) ? "The product changed since this form was opened: open it again",
+        $count($distinct($names)) != $count($names) ? "A component is listed twice"
+      ];
+      $count($problems) > 0 ? $error($problems[0]) : true
+    )

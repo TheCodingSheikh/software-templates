@@ -1,0 +1,11 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: ${{ values.name }}-mongodb
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: ${{ values.name }}-mongodb
+      app.kubernetes.io/component: mongod
+  podMetricsEndpoints:
+    - port: metrics

@@ -1,0 +1,12 @@
+# Written again on every change from Backstage: the product's services that are made on management.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  {%- if "object-storage" in values.services %}
+  - bucket
+  {%- endif %}
+  {%- if "litellm" in values.services %}
+  - litellm
+  {%- endif %}
+  - secrets

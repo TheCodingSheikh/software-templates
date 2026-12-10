@@ -1,0 +1,22 @@
+repoURL: https://gitlab.example.com/releases/${{ values.product }}/gitops.git
+labels:
+  # The product's Argo CD card selects its components' apps by it.
+  selfservice.ncai.gov.sa/product: ${{ values.product }}
+annotations:
+  k8s.backstage.io/add-to-catalog: "true"
+  k8s.backstage.io/name: ${{ values.product }}-${{ values.component }}
+  k8s.backstage.io/title: ${{ values.title }}
+  k8s.backstage.io/description: Component ${{ values.component }} of ${{ values.product }}
+  k8s.backstage.io/component-type: component
+  k8s.backstage.io/owner: group:default/${{ values.product }}-admin
+  k8s.backstage.io/owners: group:default/admins:admin,group:default/${{ values.product }}-admin:admin,group:default/${{ values.product }}-edit:edit,group:default/${{ values.product }}-view:view
+  k8s.backstage.io/source-code-repo-url: https://gitlab.example.com/releases/${{ values.product }}/gitops
+  # Only its owners see it.
+  backstage.io/rbac: "true"
+  # Argo CD: its own app. Vault: its own secret.
+  argocd/app-name: ${{ values.product }}-${{ values.component }}
+  vault.io/secrets-path: clusters/${{ values.cluster }}/products/${{ values.name }}/${{ values.component }}
+  # Kubernetes: what its app deployed, by the label the releases ApplicationSet puts on it.
+  backstage.io/kubernetes-cluster: ${{ values.cluster }}
+  backstage.io/kubernetes-namespace: ${{ values.name }}
+  k8s.backstage.io/kubernetes-label-selector: selfservice.ncai.gov.sa/component=${{ values.component }}

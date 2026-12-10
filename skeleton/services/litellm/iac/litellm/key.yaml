@@ -1,0 +1,33 @@
+apiVersion: litellm.crossplane.io/v1alpha1
+kind: Key
+metadata:
+  name: ${{ values.product }}
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+    k8s.backstage.io/add-to-catalog: "true"
+    k8s.backstage.io/name: ${{ values.product }}-managed-litellm
+    k8s.backstage.io/title: ${{ values.title }} LiteLLM Key
+    k8s.backstage.io/description: Service account ${{ values.product }}
+    k8s.backstage.io/component-type: api-key
+    k8s.backstage.io/owner: group:default/${{ values.product }}-admin
+    k8s.backstage.io/owners: group:default/admins:admin,group:default/${{ values.product }}-admin:admin,group:default/${{ values.product }}-edit:edit,group:default/${{ values.product }}-view:view
+    # Only its owners see it.
+    backstage.io/rbac: "true"
+    # Argo CD: the app of the product's iac. Vault: its credentials.
+    argocd/app-name: ${{ values.product }}-managed-iac
+    vault.io/secrets-path: clusters/${{ values.cluster }}/products/${{ values.name }}/managed/litellm
+spec:
+  providerConfigRef:
+    name: litellm
+  forProvider:
+    serviceAccountId: ${{ values.product }}
+    organizationIdRef:
+      name: ncai-organization
+    # LiteLLM takes a key into a project only from the project's own team.
+    teamIdRef:
+      name: ncai-products-team
+    projectIdRef:
+      name: ${{ values.product }}
+  writeConnectionSecretToRef:
+    name: ${{ values.product }}-litellm-key
+    namespace: ${{ values.name }}-managed-iac

@@ -1,0 +1,75 @@
+# In: the namespace itself, the ingress, Prometheus and the database operators.
+# Out: DNS, the namespace itself, the API server, the object store and platform's ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector: {}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-prometheus-stack
+    # CloudNativePG's operator asks a database's instances for their status.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudnative-pg
+      ports:
+        - protocol: TCP
+          port: 8000
+    # Percona's operator sets up a MongoDB's replica set, its accounts and its backups.
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: psmdb-operator
+      ports:
+        - protocol: TCP
+          port: 27017
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - podSelector: {}
+    # The API server, which a database's instances talk to. A NetworkPolicy cannot name it, so its port is open to any address.
+    - ports:
+        - protocol: TCP
+          port: 6443
+    # RGW's gateways: a database's backups, and the product's bucket.
+    - to:
+        - ipBlock:
+            cidr: 192.0.2.1/32
+        - ipBlock:
+            cidr: 192.0.2.2/32
+        - ipBlock:
+            cidr: 192.0.2.3/32
+      ports:
+        - protocol: TCP
+          port: 7480
+    # Platform's Traefik: LiteLLM, and everything else served under ncai.gov.sa.
+    - to:
+        - ipBlock:
+            cidr: 192.0.2.28/32
+      ports:
+        - protocol: TCP
+          port: 443
